@@ -66,7 +66,7 @@ def get_exerciseinfo() -> list[dict[str, object]]:
     return exercises
 
 @app.command(name="list-categories")
-def _get_list_of_all_categories() -> list[str]:
+def _get_list_of_all_categories() -> None:
     """Obtém a lista de todas as categorias de exercícios disponíveis."""
     # Mantém o tratamento de erros da API consistente com o pedido de exercícios.
     try:
@@ -91,11 +91,11 @@ def _get_list_of_all_categories() -> list[str]:
         name = category.get("name")
         if isinstance(name, str) and name.strip():
             categories.append(name)
-    return print(categories)
+    typer.echo(json.dumps(categories, indent=4, ensure_ascii=False))
 
 
 def _get_name(exercise: dict[str, object]) -> str:
-    """Devolve o nome em inglês ou «Unknown» se não estiver disponível."""
+    """Devolve o nome em inglês ou Unknown se não estiver disponível."""
     translations = exercise.get("translations")
     if isinstance(translations, list):
         for translation in translations:
@@ -200,7 +200,8 @@ def search(search: str, limit: int) -> None:
     if len(final_results) < limit:
         typer.echo(
             f"Foram encontrados {len(final_results)} resultados para a pesquisa "
-            f"«{search}»."
+            f"{search}.",
+            err=True
         )
         
     typer.echo(json.dumps(final_results, indent=4, ensure_ascii=False))
@@ -249,7 +250,7 @@ def _matches_search(exercise: dict[str, object], term: str) -> bool:
     return any(term in value.casefold() for value in searchable_values)
 
 def _classify_effort(exercise: dict[str, object]) -> str:
-    """Classifica o esforço como «cardio», «compound», «isolated» ou «other»."""
+    """Classifica o esforço como cardio, compound, isolated ou other."""
     category = _get_category(exercise).casefold()
     muscles = _get_muscles(exercise)
     description = _get_description(exercise)
@@ -407,7 +408,7 @@ def workout(
             records = _export_csv(plan, csv)
         except OSError as error:
             typer.echo(
-                f"Não foi possível escrever o ficheiro «{csv}»: {error}",
+                f"Não foi possível escrever o ficheiro {csv}: {error}",
                 err=True,
             )
             raise typer.Exit(code=1) from error
