@@ -216,6 +216,7 @@ def _get_type_exercise_by_id(exercise_id: int) -> str:
     category = _get_category(exercise).casefold()
     muscles = _get_muscles(exercise)
     description = ""
+    # Verificar utilização da F,  _get_description #-----------#
     translations = exercise.get("translations")
     if isinstance(translations, list):
         for translation in translations:
@@ -228,7 +229,7 @@ def _get_type_exercise_by_id(exercise_id: int) -> str:
                 and translated_description.strip()
             ):
                 description = translated_description
-                break
+                break #------------------------------# Cambiar a While
 
     # Comprueba si es compuesto según la descripción o los músculos implicados.
     if re.search(r"\b(compound|multi-joint)\b", description) or len(muscles) >= 3:
