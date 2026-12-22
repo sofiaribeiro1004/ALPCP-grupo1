@@ -49,7 +49,6 @@ NOTAS DE IMPLEMENTAÇÃO E REGRAS:
 import re
 from bs4 import BeautifulSoup
 import requests
-from traitlets import Callable
 
 BASE_URL = "https://strengthlevel.com/strength-standards"
 HEADERS = {"User-Agent": "ALPCD-TP2-GrupoPruebas/1.0"}
