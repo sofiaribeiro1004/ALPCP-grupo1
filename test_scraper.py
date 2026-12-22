@@ -49,8 +49,10 @@ NOTAS DE IMPLEMENTAÇÃO E REGRAS:
 import re
 from bs4 import BeautifulSoup
 import requests
+from traitlets import Callable
 
 BASE_URL = "https://strengthlevel.com/strength-standards"
+HEADERS = {"User-Agent": "ALPCD-TP2-GrupoPruebas/1.0"}
 EXPECTED_HEADERS = ["BW", "Beg.", "Nov.", "Int.", "Adv.", "Elite"]
 LEVEL_KEYS = ["bodyweight_lb", "Beginner", "Novice", "Intermediate", "Advanced", "Elite"]
 
@@ -123,8 +125,58 @@ def _extract_records(soup):
     pass
     return
 
-def _extract_related_slugs(soup, current_slug):
-    pass
-    return
+def _extract_related_slugs(soup: BeautifulSoup, current_slug: str) -> list[str]:
+    """Extrai slugs únicos de exercícios relacionados a partir dos botões da página."""
+    related: list[str] = []
+    seen: set[str] = {current_slug}
+
+    for anchor in soup.find_all(
+        "a", href=True, class_="button is-fullwidth exerciseitem__button"
+    ):
+        href = anchor["href"].split("#")[0].rstrip("/")
+        match = re.search(r"/strength-standards/([a-z0-9-]+)$", href)
+
+        if match is not None:
+            candidate = match.group(1)
+            # Ignora unidades (/lb, /kg), o próprio exercício e duplicados
+            if candidate not in {"lb", "kg"} and candidate not in seen:
+                seen.add(candidate)
+                related.append(candidate)
+
+    return related
 
 
+def scrape_exercise(slug: str) -> dict:
+    """Obtém os strength standards e exercícios relacionados para um dado slug.
+
+    Parâmetros:
+        slug: identificador do exercício no URL (ex.: "bench-press").
+
+    Retorna:
+        Dicionário com as chaves: name, slug, standards_male, standards_female
+        e related.
+    """
+    clean_slug = slug.strip().strip("/").lower()
+    url = f"{BASE_URL}/{clean_slug}"
+
+    response = requests.get(url, headers=HEADERS, timeout=15)
+    response.raise_for_status()
+
+    soup = BeautifulSoup(response.text, "lxml")
+    standards_male, standards_female = _extract_standards_tables(soup)
+
+    return {
+        "name": _extract_name(soup, clean_slug),
+        "slug": clean_slug,
+        "standards_male": standards_male,
+        "standards_female": standards_female,
+        "related": _extract_related_slugs(soup, clean_slug),
+    }
+
+if __name__ == "__main__":
+    resultado = scrape_exercise("machine-row")
+    print("name:", resultado["name"])
+    print("slug:", resultado["slug"])
+    print("male rows:", len(resultado["standards_male"]), "| first:", resultado["standards_male"][0])
+    print("female rows:", len(resultado["standards_female"]), "| first:", resultado["standards_female"][0])
+    print("related:", resultado["related"])
