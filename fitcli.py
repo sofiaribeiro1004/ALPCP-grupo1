@@ -315,7 +315,7 @@ def equipment(
     if not selected:
         available = sorted({_get_category(e) for e in all_exercises} - {"Unknown"})
         typer.echo(
-            f"Categoria «{category}» não encontrada. "
+            f'Categoria "{category}" não encontrada. ',
             f"Categorias disponíveis: {', '.join(available)}",
             err=True,
         )
