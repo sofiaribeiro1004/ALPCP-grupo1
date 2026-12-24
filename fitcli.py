@@ -332,6 +332,7 @@ def _build_workout(
                 continue
             selected.append(
                 {
+                    "id": exercise.get("id"),
                     "name": _get_name(exercise),
                     "type": effort_type,
                     "category": _get_category(exercise),
@@ -346,7 +347,7 @@ def _build_workout(
 
 def _export_csv(plan: dict[str, list[dict[str, object]]], path: str) -> int:
     """Escreve o plano num CSV (uma linha por exercício) e devolve o nº de registos."""
-    fields = ["group", "name", "type", "category", "muscles", "equipment"]
+    fields = ["group","id", "name", "type", "category", "muscles", "equipment"]
     records = 0
     with open(path, "w", newline="", encoding="utf-8") as file:
         writer = csv.DictWriter(file, fieldnames=fields)
