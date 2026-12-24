@@ -13,10 +13,12 @@ Alíneas:
 """
 
 import json
+import re
 import time
 from pathlib import Path
 
 import requests
+from bs4 import BeautifulSoup
 
 BASE_URL = "https://strengthlevel.com/strength-standards"
 HEADERS = {"User-Agent": "ALPCD-TP2-UMinho/1.0 (trabalho académico)"}
@@ -99,7 +101,30 @@ def scrape_index() -> list[dict[str, str]]:
         Lista de dicionários, um por exercício:
         [{"slug": "bench-press", "name": "Bench Press", "equipment": "Barbell"}, ...]
     """
-    raise NotImplementedError("Alínea a): Pessoa 1")
+    soup = BeautifulSoup(fetch(BASE_URL), "html.parser")
+
+    # A lista simples (sem JavaScript) está dentro desta caixa:
+    # um <h3> com a categoria, seguido de um <ul> com os exercícios.
+    caixa = soup.find("div", id="exerciseSelectorNoJs")
+    if caixa is None:
+        raise ValueError("Não encontrei a lista de exercícios na página.")
+
+    exercicios = []
+    for titulo in caixa.find_all("h3"):
+        equipamento = titulo.get_text(strip=True)
+        lista = titulo.find_next_sibling("ul")
+        if lista is None:
+            continue
+        for link in lista.find_all("a", href=True):
+            # "/strength-standards/bench-press" -> "bench-press"
+            encontrado = re.search(r"/strength-standards/([a-z0-9-]+)$", link["href"])
+            if encontrado:
+                exercicios.append({
+                    "slug": encontrado.group(1),
+                    "name": link.get_text(strip=True),
+                    "equipment": equipamento,
+                })
+    return exercicios
 
 
 def scrape_exercise(slug: str) -> dict:
