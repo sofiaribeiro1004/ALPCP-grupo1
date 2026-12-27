@@ -8,7 +8,7 @@ OBJETIVO:
     https://strengthlevel.com/strength-standards/{slug}
 
 ENTRADA:
-    - slug (str): identificador do exercício no URL (ex.: "bench-press").
+- slug (str): identificador do exercício no URL (ex.: "bench-press").
 
 SAÍDA (dicionário Python):
     {
@@ -16,8 +16,7 @@ SAÍDA (dicionário Python):
         "slug": str,               # Mesmo slug recebido como argumento
         "standards_male": list,    # Lista de dicionários (peso corporal e níveis M)
         "standards_female": list,  # Lista de dicionários (peso corporal e níveis F)
-        "records": dict,           # {"male": int | None, "female": int | None}
-        "related": list[str],      # Lista de slugs de exercícios relacionados
+        "related": list[str],      # Lista de slugs únicos de exercícios relacionados
     }
 
 ESTRUTURA DE CADA LINHA EM standards_male / standards_female:
@@ -31,16 +30,23 @@ ESTRUTURA DE CADA LINHA EM standards_male / standards_female:
     }
 
 NOTAS DE IMPLEMENTAÇÃO E REGRAS:
-    1. Reutilizar a função comum fetch(url) da Pessoa 1 (User-Agent, pausa de 1s
-       entre pedidos e cache em JSON).
-    2. Identificar as tabelas de padrões pelo cabeçalho:
+1. A função é atualmente autónoma (usa requests.get com User-Agent próprio e
+       raise_for_status()). Na integração final, poderá ser ligada à função
+       comum fetch(url) da Pessoa 1.
+2. Identificar as tabelas de padrões dentro dos respetivos contentores
+       <div class="tab">, confirmando o género através do título em
+       <h4 class="tab-title"> ("Male" / "Female"), e validando o cabeçalho:
        ["BW", "Beg.", "Nov.", "Int.", "Adv.", "Elite"]
-       - 1.ª tabela encontrada -> standards_male
-       - 2.ª tabela encontrada -> standards_female
-    3. Se a página não tiver recordes mundiais, devolver None em vez de falhar.
-    4. Em "related", filtrar apenas links /strength-standards/{slug} e excluir
-       o próprio exercício, duplicados e links que terminem em /lb ou /kg.
-    5. Este formato de retorno é compatível com enrich_exercise() (Pessoa 3).
+   - Evita trocar ou misturar dados em exercícios com tabelas adicionais ou
+     com apenas um género disponível.
+3. Os valores são extraídos em lb (unidades padrão servidas sem cookies).
+4. Em "related", os slugs são extraídos a partir dos botões
+       <a class="button is-fullwidth exerciseitem__button">, filtrando apenas
+       links /strength-standards/{slug} e excluindo o próprio exercício,
+       duplicados e links que terminem em /lb ou /kg.
+5. O campo "records" foi omitido por não estar atualmente disponível na página
+       do exercício em strengthlevel.com.
+6. Este formato de retorno é compatível com enrich_exercise() (Pessoa 3).
 ================================================================================
 """
 
