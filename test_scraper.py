@@ -58,7 +58,7 @@ LEVEL_KEYS = ["bodyweight_lb", "Beginner", "Novice", "Intermediate", "Advanced",
 def _parse_float(value: str) -> float | None:
     """Converte uma string numérica (ex.: '1,250' ou '110') para float."""
     cleaned = value.replace(",", "").strip()
-    match = re.search(r"\d+(?:\.\d+)?", cleaned)
+    match = re.search(r"[-]?\d+(?:\.\d+)?", cleaned)
     return float(match.group(0)) if match else None
 
 def _extract_name(soup: BeautifulSoup, slug: str) -> str:
@@ -99,25 +99,34 @@ def _parse_standards_table(table) -> list[dict[str, float]]:
 def _extract_standards_tables(
     soup: BeautifulSoup,
 ) -> tuple[list[dict[str, float]], list[dict[str, float]]]:
-    """Localiza e extrai as tabelas de padrões masculina e feminina pelo cabeçalho."""
-    matched_tables = []
+    """Localiza as tabelas masculina e feminina dentro dos respetivos <div class='tab'>."""
+    standards_male: list[dict[str, float]] = []
+    standards_female: list[dict[str, float]] = []
 
-    for table in soup.find_all("table"):
-        first_row = table.find("tr")
-        if first_row is not None:
-            headers = [
-                cell.get_text(" ", strip=True)
-                for cell in first_row.find_all(["th", "td"])
-            ]
-            if headers[:6] == EXPECTED_HEADERS:
-                matched_tables.append(table)
+    for tab in soup.find_all("div", class_="tab"):
+        title_tag = tab.find("h4", class_="tab-title")
+        if title_tag is not None:
+            tab_label = title_tag.get_text(strip=True).lower()
 
-    standards_male = (
-        _parse_standards_table(matched_tables[0]) if len(matched_tables) >= 1 else []
-    )
-    standards_female = (
-        _parse_standards_table(matched_tables[1]) if len(matched_tables) >= 2 else []
-    )
+            if tab_label in {"male", "female"}:
+                matched_table = None
+                for table in tab.find_all("table"):
+                    first_row = table.find("tr")
+                    if first_row is not None:
+                        headers = [
+                            cell.get_text(" ", strip=True)
+                            for cell in first_row.find_all(["th", "td"])
+                        ]
+                        if headers[:6] == EXPECTED_HEADERS:
+                            matched_table = table
+
+                if matched_table is not None:
+                    parsed_rows = _parse_standards_table(matched_table)
+                    if tab_label == "male":
+                        standards_male = parsed_rows
+                    elif tab_label == "female":
+                        standards_female = parsed_rows
+
     return standards_male, standards_female
 
 def _extract_records(soup):
@@ -173,7 +182,7 @@ def scrape_exercise(slug: str) -> dict:
     }
 
 if __name__ == "__main__":
-    resultado = scrape_exercise("machine-row")
+    resultado = scrape_exercise("pull-ups")
     print("name:", resultado["name"])
     print("slug:", resultado["slug"])
     print("male rows:", len(resultado["standards_male"]), "| first:", resultado["standards_male"][0])
