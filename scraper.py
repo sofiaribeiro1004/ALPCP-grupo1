@@ -101,7 +101,7 @@ def scrape_index() -> list[dict[str, str]]:
         Lista de dicionários, um por exercício:
         [{"slug": "bench-press", "name": "Bench Press", "equipment": "Barbell"}, ...]
     """
-    soup = BeautifulSoup(fetch(BASE_URL), "html.parser")
+    soup = BeautifulSoup(fetch(BASE_URL), "lxml")
 
     # A lista simples (sem JavaScript) está dentro desta caixa:
     # um <h3> com a categoria, seguido de um <ul> com os exercícios.
