@@ -173,10 +173,9 @@ def scrape_exercise(slug: str) -> dict:
     clean_slug = slug.strip().strip("/").lower()
     url = f"{BASE_URL}/{clean_slug}"
 
-    response = requests.get(url, headers=HEADERS, timeout=15)
-    response.raise_for_status()
-
-    soup = BeautifulSoup(response.text, "lxml")
+    from scraper import fetch  # Importa a função fetch do módulo scraper (TEMPORAL)
+    html = fetch(url)
+    soup = BeautifulSoup(html, "lxml")
     standards_male, standards_female = _extract_standards_tables(soup)
 
     return {
