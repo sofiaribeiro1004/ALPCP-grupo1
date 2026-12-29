@@ -243,6 +243,17 @@ def scrape_index() -> list[dict[str, str]]:
                 })
     return exercicios
 
+# ypale
+def _is_not_found(soup: BeautifulSoup) -> bool:
+    """Verifica se a página devolveu 'Page Not Found' ou redirecionou para a capa."""
+    title_tag = soup.find("h1", class_="title")
+    if title_tag is not None:
+        title_text = title_tag.get_text(" ", strip=True).casefold()
+        if "page not found" in title_text:
+            return True
+        if title_text == "weightlifting strength standards":
+            return True
+    return False
 
 # ypale
 def scrape_exercise(slug: str) -> dict:
@@ -260,6 +271,10 @@ def scrape_exercise(slug: str) -> dict:
 
     html = fetch(url)
     soup = BeautifulSoup(html, "lxml")
+
+    if _is_not_found(soup):
+        raise ValueError(f"Exercício '{clean_slug}' não encontrado no site.")
+
     standards_male, standards_female = _extract_standards_tables(soup)
 
     return {
@@ -534,11 +549,26 @@ def show_levels(enriquecidos: list[dict], atleta: dict, index: list[dict]) -> No
 
 def validar_scrape_exercise() -> None:
     """Executa a validação manual antiga de scrape_exercise()."""
-    resultado = scrape_exercise("pull-ups")
+    try:
+        resultado = scrape_exercise("sofia-press")
+    except ValueError as err:
+        print("Erro esperado ao validar:", err)
+        return
+
     print("name:", resultado["name"])
     print("slug:", resultado["slug"])
-    print("male rows:", len(resultado["standards_male"]), "| first:", resultado["standards_male"][0])
-    print("female rows:", len(resultado["standards_female"]), "| first:", resultado["standards_female"][0])
+    print(
+        "male rows:",
+        len(resultado["standards_male"]),
+        "| first:",
+        resultado["standards_male"][0] if resultado["standards_male"] else None,
+    )
+    print(
+        "female rows:",
+        len(resultado["standards_female"]),
+        "| first:",
+        resultado["standards_female"][0] if resultado["standards_female"] else None,
+    )
     print("related:", resultado["related"])
 
 
