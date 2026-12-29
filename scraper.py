@@ -124,6 +124,13 @@ def _extract_name(soup: BeautifulSoup, slug: str) -> str:
     ).strip()
     return clean_name or slug.replace("-", " ").title()
 
+# ypale
+def _get_row_cells(row, limit: int = 6) -> list[str]:
+    """Extrai o texto limpo das primeiras `limit` células (th/td) de uma linha."""
+    return [
+        cell.get_text(" ", strip=True)
+        for cell in row.find_all(["th", "td"])[:limit]
+    ]
 
 # ypale
 def _parse_standards_table(table) -> list[dict[str, float]]:
@@ -131,10 +138,8 @@ def _parse_standards_table(table) -> list[dict[str, float]]:
     rows_data: list[dict[str, float]] = []
 
     for row in table.find_all("tr"):
-        cells = [cell.get_text(" ", strip=True) for cell in row.find_all(["td", "th"])]
-        # [REFACTOR?] Esta validação de cabeçalho repete a leitura das primeiras
-        # seis células feita em _extract_standards_tables().
-        if len(cells) < 6 or cells[:6] == EXPECTED_HEADERS:
+        cells = _get_row_cells(row)
+        if len(cells) < 6 or cells == EXPECTED_HEADERS:
             continue
 
         numeric_values = [_parse_float(cell) for cell in cells[:6]]
@@ -142,7 +147,6 @@ def _parse_standards_table(table) -> list[dict[str, float]]:
             rows_data.append(dict(zip(LEVEL_KEYS, numeric_values)))
 
     return rows_data
-
 
 # ypale
 def _extract_standards_tables(
@@ -161,15 +165,11 @@ def _extract_standards_tables(
                 matched_table = None
                 for table in tab.find_all("table"):
                     first_row = table.find("tr")
-                    if first_row is not None:
-                        headers = [
-                            cell.get_text(" ", strip=True)
-                            for cell in first_row.find_all(["th", "td"])
-                        ]
-                        # [REFACTOR?] A comparação de cabeçalhos pode ser partilhada
-                        # com uma futura função utilitária de validação de tabelas.
-                        if headers[:6] == EXPECTED_HEADERS:
-                            matched_table = table
+                    if (
+                        first_row is not None
+                        and _get_row_cells(first_row) == EXPECTED_HEADERS
+                    ):
+                        matched_table = table
 
                 if matched_table is not None:
                     parsed_rows = _parse_standards_table(matched_table)
@@ -180,12 +180,10 @@ def _extract_standards_tables(
 
     return standards_male, standards_female
 
-
 # ypale
 def _extract_records(soup):
     pass
     return
-
 
 # ypale
 def _extract_related_slugs(soup: BeautifulSoup, current_slug: str) -> list[str]:
