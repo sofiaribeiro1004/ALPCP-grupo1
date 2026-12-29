@@ -161,4 +161,290 @@ def enrich_exercise(ex: dict, index: list[dict], standards_cache: dict) -> dict:
         "strengthlevel_slug", "standards_male" e "standards_female";
         ou com "coverage": False se o exercício não existir no índice.
     """
-    raise NotImplementedError("Alínea c): Pessoa 3")
+    resultado = ex.copy()
+    slug = find_slug(ex, index)
+    if slug is None:
+        resultado["coverage"] = False
+        return resultado
+
+    if slug not in standards_cache:
+        raise KeyError(f"falta '{slug}' na cache: chamar fill_cache() primeiro")
+
+    dados = standards_cache[slug]
+    resultado["coverage"] = True
+    resultado["strengthlevel_slug"] = slug
+    resultado["standards_male"] = dados["standards_male"]
+    resultado["standards_female"] = dados["standards_female"]
+    return resultado
+
+
+NIVEIS = ["Beginner", "Novice", "Intermediate", "Advanced", "Elite"]
+LB_POR_KG = 2.20462
+
+# Nome do equipamento (wger ou site) -> palavra usada para comparar.
+# O que não está aqui (por exemplo "Bench") é ignorado.
+EQUIPAMENTO = {
+    "barbell": "barbell",
+    "sz-bar": "barbell",
+    "dumbbell": "dumbbell",
+    "cable": "cable",
+    "cable machine": "cable",
+    "machine": "machine",
+    "kettlebell": "kettlebell",
+    "resistance band": "band",
+    "pull-up bar": "bodyweight",
+    "bodyweight": "bodyweight",
+    "none (bodyweight exercise)": "bodyweight",
+}
+
+# Palavras que não mudam o exercício: "Barbell Biceps Curl" é "Barbell Curl".
+IGNORAR = {"bicep", "with", "the", "a", "on", "custom", "hd"}
+SINONIMOS = {"sz": "ez", "bb": "barbell", "db": "dumbbell"}
+
+# Atleta usado para mostrar os níveis. "cargas_kg" é opcional: {slug: kg}.
+ATLETA_REFERENCIA = {"sexo": "male", "peso_kg": 80, "cargas_kg": {}}
+
+
+def palavras(nome: str) -> set[str]:
+    """Devolve o conjunto de palavras de um nome, em minúsculas e no singular.
+
+    Exemplo: "Barbell Biceps Curls" -> {"barbell", "curl"}
+    """
+    resultado = set()
+    for palavra in re.findall(r"[a-z0-9]+", nome.lower()):
+        # Tira o "s" do plural ("curls" -> "curl"), mas não estraga "press".
+        if len(palavra) > 1 and palavra.endswith("s") and not palavra.endswith("ss"):
+            palavra = palavra[:-1]
+        if palavra in SINONIMOS:
+            palavra = SINONIMOS[palavra]
+        if palavra not in IGNORAR:
+            resultado.add(palavra)
+    return resultado
+
+
+def normalizar_equipamento(nome: str) -> str | None:
+    """Converte o nome de um equipamento na palavra usada para comparar.
+
+    Exemplo: "Barbell (27)" -> "barbell". Devolve None se não for conhecido.
+    """
+    nome = nome.lower().strip()
+    if nome in EQUIPAMENTO:
+        return EQUIPAMENTO[nome]
+    # Tira o que está entre parênteses e a palavra "exercises".
+    nome = re.sub(r"\([^)]*\)", "", nome)
+    nome = re.sub(r"\bexercises?\b", "", nome).strip()
+    return EQUIPAMENTO.get(nome)
+
+
+def chaves(nome: str, equipamentos: list[str]) -> list[set[str]]:
+    """Devolve as chaves de um exercício: palavras do nome + equipamento.
+
+    Se o nome já disser o equipamento, é esse que conta. Se não, há uma
+    chave por cada equipamento conhecido (nenhuma, se não se conhecer).
+    """
+    base = palavras(nome)
+    for equipamento in EQUIPAMENTO.values():
+        if equipamento in base:
+            return [base]
+
+    resultado = []
+    for item in equipamentos:
+        equipamento = normalizar_equipamento(item)
+        if equipamento is not None:
+            resultado.append(base | {equipamento})
+    return resultado
+
+
+def find_slug(ex: dict, index: list[dict]) -> str | None:
+    """Procura no índice o exercício igual a `ex` e devolve o seu slug.
+
+    Só aceita chaves iguais, para "Cable Fly" não passar por "Dumbbell Fly".
+    Se não se conhecer o equipamento, compara só os nomes.
+    Devolve None se não encontrar.
+    """
+    chaves_ex = chaves(ex["name"], ex.get("equipment", []))
+    for item in index:
+        chaves_item = chaves(item["name"], [item["equipment"]])
+        if chaves_ex and chaves_item:
+            igual = chaves_item[0] in chaves_ex
+        else:
+            igual = palavras(item["name"]) == palavras(ex["name"])
+        if igual:
+            return item["slug"]
+    return None
+
+
+def flatten_plan(plan: dict[str, list[dict]]) -> list[dict]:
+    """Junta o plano do workout (grupo -> exercícios) numa lista sem repetidos."""
+    treino = []
+    for exercicios in plan.values():
+        for ex in exercicios:
+            if ex not in treino:
+                treino.append(ex)
+    return treino
+
+
+def fill_cache(exercicios: list[dict], index: list[dict],
+               standards_cache: dict, scrape=None) -> None:
+    """Vai buscar ao site as tabelas que ainda não estão na cache.
+
+    Faz só um pedido por slug. `scrape` é a função que lê um exercício;
+    se não for indicada, usa scrape_exercise (nos testes usa-se outra).
+    """
+    if scrape is None:
+        scrape = scrape_exercise
+    for ex in exercicios:
+        slug = find_slug(ex, index)
+        if slug is not None and slug not in standards_cache:
+            standards_cache[slug] = scrape(slug)
+
+
+def linha_mais_proxima(standards: list[dict], peso_lb: float) -> dict:
+    """Devolve a linha da tabela com o peso corporal mais próximo de peso_lb."""
+    melhor = standards[0]
+    for linha in standards:
+        distancia = abs(linha["bodyweight_lb"] - peso_lb)
+        if distancia < abs(melhor["bodyweight_lb"] - peso_lb):
+            melhor = linha
+    return melhor
+
+
+def get_level(standards: list[dict], peso_lb: float, carga_lb: float) -> str:
+    """Devolve o nível de quem pesa `peso_lb` e levanta `carga_lb`.
+
+    Abaixo do primeiro nível devolve "Below Beginner".
+    """
+    linha = linha_mais_proxima(standards, peso_lb)
+    atingido = "Below Beginner"
+    for nivel in NIVEIS:
+        if carga_lb >= linha[nivel]:
+            atingido = nivel
+    return atingido
+
+
+def exercicio_wger(exercise: dict) -> dict:
+    """Converte um exercício da API wger no formato do enunciado."""
+    from fitcli import _get_category, _get_equipment, _get_muscles, _get_name
+
+    return {
+        "id": exercise.get("id"),
+        "name": _get_name(exercise),
+        "category": _get_category(exercise),
+        "muscles": _get_muscles(exercise),
+        "equipment": _get_equipment(exercise),
+    }
+
+
+def treino_wger(exercicios_wger: list[dict], index: list[dict],
+                maximo: int = 10, sem_cobertura: int = 2) -> list[dict]:
+    """Constrói um treino real com exercícios da API wger.
+
+    Escolhe `sem_cobertura` exercícios que não existem no site e, até ao
+    `maximo`, exercícios que existem (sem repetir o slug), para mostrar os
+    dois casos de coverage.
+    """
+    com_cobertura = maximo - sem_cobertura
+    com = []
+    sem = []
+    slugs_usados = set()
+    for exercise in exercicios_wger:
+        ex = exercicio_wger(exercise)
+        if ex["name"] == "Unknown":
+            continue
+        slug = find_slug(ex, index)
+        if slug is None:
+            if len(sem) < sem_cobertura:
+                sem.append(ex)
+        elif slug not in slugs_usados and len(com) < com_cobertura:
+            com.append(ex)
+            slugs_usados.add(slug)
+    return com + sem
+
+
+def show_levels(enriquecidos: list[dict], atleta: dict, index: list[dict]) -> None:
+    """Mostra os níveis de cada exercício para um atleta de referência.
+
+    As cargas aparecem em kg. Nos exercícios de peso corporal o site usa lb
+    adicionais ou repetições, por isso esses valores não são convertidos.
+    """
+    peso_lb = atleta["peso_kg"] * LB_POR_KG
+    peso_corporal = set()
+    for item in index:
+        if normalizar_equipamento(item["equipment"]) == "bodyweight":
+            peso_corporal.add(item["slug"])
+
+    print(f"Atleta de referência: {atleta['sexo']}, {atleta['peso_kg']} kg "
+          f"({peso_lb:.0f} lb)\n")
+
+    for ex in enriquecidos:
+        print(f"[{ex['id']}] {ex['name']}")
+        if not ex["coverage"]:
+            print("    sem dados no strengthlevel.com (coverage: False)\n")
+            continue
+
+        slug = ex["strengthlevel_slug"]
+        tabela = ex["standards_" + atleta["sexo"]]
+        if not tabela:
+            print(f"    {slug}: a página não tem tabela de níveis\n")
+            continue
+
+        linha = linha_mais_proxima(tabela, peso_lb)
+        valores = []
+        for nivel in NIVEIS:
+            if slug in peso_corporal:
+                valores.append(f"{nivel} {linha[nivel]:g}")
+            else:
+                valores.append(f"{nivel} {linha[nivel] / LB_POR_KG:.0f}")
+
+        if slug in peso_corporal:
+            unidade = "valores do site: lb adicionais ou repetições"
+        else:
+            unidade = "kg para 1 repetição"
+        print(f"    {slug}: {' | '.join(valores)} ({unidade})")
+
+        carga = atleta["cargas_kg"].get(slug)
+        if carga is not None:
+            nivel = get_level(tabela, peso_lb, carga * LB_POR_KG)
+            print(f"    com {carga} kg, o atleta é {nivel}")
+        print()
+
+
+def main() -> None:
+    """Aplica a alínea c) a um treino real construído com a API wger.
+
+    O índice e as tabelas ficam em cache/ para não repetir pedidos ao site.
+    """
+    from fitcli import get_exerciseinfo
+
+    index = load_cache("cache/index.json")
+    if index is None:
+        index = scrape_index()
+        save_cache(index, "cache/index.json")
+
+    treino = treino_wger(get_exerciseinfo(), index)
+    if len(treino) < 5:
+        raise ValueError(f"Só encontrei {len(treino)} exercícios para o treino.")
+
+    standards_cache = load_cache("cache/standards.json")
+    if standards_cache is None:
+        standards_cache = {}
+    fill_cache(treino, index, standards_cache)
+    save_cache(standards_cache, "cache/standards.json")
+
+    enriquecidos = []
+    for ex in treino:
+        enriquecidos.append(enrich_exercise(ex, index, standards_cache))
+    show_levels(enriquecidos, ATLETA_REFERENCIA, index)
+
+
+if __name__ == "__main__":
+    import sys
+
+    try:
+        main()
+    except requests.RequestException as erro:
+        print(f"Erro ao aceder ao strengthlevel.com: {erro}", file=sys.stderr)
+        sys.exit(1)
+    except (ValueError, NotImplementedError) as erro:
+        print(f"Erro: {erro}", file=sys.stderr)
+        sys.exit(1)
