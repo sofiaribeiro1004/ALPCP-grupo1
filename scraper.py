@@ -305,9 +305,6 @@ def enrich_exercise(ex: dict, index: list[dict], standards_cache: dict) -> dict:
         resultado["coverage"] = False
         return resultado
 
-    if slug not in standards_cache:
-        raise KeyError(f"falta '{slug}' na cache: chamar fill_cache() primeiro")
-
     dados = standards_cache[slug]
     resultado["coverage"] = True
     resultado["strengthlevel_slug"] = slug
@@ -316,7 +313,7 @@ def enrich_exercise(ex: dict, index: list[dict], standards_cache: dict) -> dict:
     return resultado
 
 
-NIVEIS = ["Beginner", "Novice", "Intermediate", "Advanced", "Elite"]
+NIVEIS = LEVEL_KEYS[1:]
 LB_POR_KG = 2.20462
 
 # Nome do equipamento (wger ou site) -> palavra usada para comparar.
@@ -339,8 +336,22 @@ EQUIPAMENTO = {
 IGNORAR = {"bicep", "with", "the", "a", "on", "custom", "hd"}
 SINONIMOS = {"sz": "ez", "bb": "barbell", "db": "dumbbell"}
 
-# Atleta usado para mostrar os níveis. "cargas_kg" é opcional: {slug: kg}.
-ATLETA_REFERENCIA = {"sexo": "male", "peso_kg": 80, "cargas_kg": {}}
+# Atleta de exemplo, com cargas de nível Elite: {slug: kg}.
+# Nas Pull Ups, a carga é o peso extra, além do peso do corpo.
+ATLETA_REFERENCIA = {
+    "sexo": "male",
+    "peso_kg": 80,
+    "cargas_kg": {
+        "hip-thrust": 291,
+        "dumbbell-bulgarian-split-squat": 65,
+        "dumbbell-lateral-raise": 35,
+        "hack-squat": 285,
+        "tricep-pushdown": 109,
+        "machine-shoulder-press": 148,
+        "romanian-deadlift": 207,
+        "pull-ups": 77,
+    },
+}
 
 
 def palavras(nome: str) -> set[str]:
@@ -360,20 +371,6 @@ def palavras(nome: str) -> set[str]:
     return resultado
 
 
-def normalizar_equipamento(nome: str) -> str | None:
-    """Converte o nome de um equipamento na palavra usada para comparar.
-
-    Exemplo: "Barbell (27)" -> "barbell". Devolve None se não for conhecido.
-    """
-    nome = nome.lower().strip()
-    if nome in EQUIPAMENTO:
-        return EQUIPAMENTO[nome]
-    # Tira o que está entre parênteses e a palavra "exercises".
-    nome = re.sub(r"\([^)]*\)", "", nome)
-    nome = re.sub(r"\bexercises?\b", "", nome).strip()
-    return EQUIPAMENTO.get(nome)
-
-
 def chaves(nome: str, equipamentos: list[str]) -> list[set[str]]:
     """Devolve as chaves de um exercício: palavras do nome + equipamento.
 
@@ -387,7 +384,7 @@ def chaves(nome: str, equipamentos: list[str]) -> list[set[str]]:
 
     resultado = []
     for item in equipamentos:
-        equipamento = normalizar_equipamento(item)
+        equipamento = EQUIPAMENTO.get(item.lower())
         if equipamento is not None:
             resultado.append(base | {equipamento})
     return resultado
@@ -412,22 +409,12 @@ def find_slug(ex: dict, index: list[dict]) -> str | None:
     return None
 
 
-def flatten_plan(plan: dict[str, list[dict]]) -> list[dict]:
-    """Junta o plano do workout (grupo -> exercícios) numa lista sem repetidos."""
-    treino = []
-    for exercicios in plan.values():
-        for ex in exercicios:
-            if ex not in treino:
-                treino.append(ex)
-    return treino
-
-
 def fill_cache(exercicios: list[dict], index: list[dict],
                standards_cache: dict, scrape=None) -> None:
     """Vai buscar ao site as tabelas que ainda não estão na cache.
 
     Faz só um pedido por slug. `scrape` é a função que lê um exercício;
-    se não for indicada, usa scrape_exercise (nos testes usa-se outra).
+    se não for indicada, usa scrape_exercise.
     """
     if scrape is None:
         scrape = scrape_exercise
@@ -508,7 +495,7 @@ def show_levels(enriquecidos: list[dict], atleta: dict, index: list[dict]) -> No
     peso_lb = atleta["peso_kg"] * LB_POR_KG
     peso_corporal = set()
     for item in index:
-        if normalizar_equipamento(item["equipment"]) == "bodyweight":
+        if item["equipment"] == "Bodyweight":
             peso_corporal.add(item["slug"])
 
     print(f"Atleta de referência: {atleta['sexo']}, {atleta['peso_kg']} kg "
@@ -517,7 +504,7 @@ def show_levels(enriquecidos: list[dict], atleta: dict, index: list[dict]) -> No
     for ex in enriquecidos:
         print(f"[{ex['id']}] {ex['name']}")
         if not ex["coverage"]:
-            print("    sem dados no strengthlevel.com (coverage: False)\n")
+            print("    não está no índice do strengthlevel.com (coverage: False)\n")
             continue
 
         slug = ex["strengthlevel_slug"]
@@ -543,7 +530,8 @@ def show_levels(enriquecidos: list[dict], atleta: dict, index: list[dict]) -> No
         carga = atleta["cargas_kg"].get(slug)
         if carga is not None:
             nivel = get_level(tabela, peso_lb, carga * LB_POR_KG)
-            print(f"    com {carga} kg, o atleta é {nivel}")
+            extra = " extra" if slug in peso_corporal else ""
+            print(f"    com {carga} kg{extra}, o atleta é {nivel}")
         print()
 
 
@@ -608,6 +596,6 @@ if __name__ == "__main__":
     except requests.RequestException as erro:
         print(f"Erro ao aceder ao strengthlevel.com: {erro}", file=sys.stderr)
         sys.exit(1)
-    except (ValueError, NotImplementedError) as erro:
+    except ValueError as erro:
         print(f"Erro: {erro}", file=sys.stderr)
         sys.exit(1)

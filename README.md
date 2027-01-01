@@ -248,10 +248,52 @@ Lê a página de um exercício
 
 ### c) `enrich_exercise(ex, index, standards_cache)`
 
-<!-- A COMPLETAR quando a alínea c) estiver feita: regra de correspondência de nomes,
-     atleta de referência escolhido e exemplo com um workout de 5 a 10 exercícios. -->
+Junta a um exercício da wger (TP1) os níveis de força do strengthlevel. Devolve
+uma cópia do exercício, sem alterar o original:
 
-Junta a um exercício do plano de treino (TP1, comando `workout`) os níveis de
-força do strengthlevel. Quando encontra o exercício correspondente, acrescenta
-`"coverage": true`, o `strengthlevel_slug` e os níveis para o atleta de
-referência. Quando não encontra, acrescenta `"coverage": false`.
+- se o exercício estiver no índice da alínea a), acrescenta `"coverage": True`,
+  o `strengthlevel_slug`, o `standards_male` e o `standards_female`;
+- se não estiver, acrescenta só `"coverage": False`.
+
+Correspondência de nomes: os nomes não são iguais nos dois sites. Cada nome é
+transformado num conjunto de palavras, em minúsculas, no singular e sem as que
+não mudam o exercício (por exemplo, "biceps" ou "custom"), a que se junta o
+equipamento. Só há correspondência se os dois conjuntos forem iguais:
+
+- "Barbell Biceps Curl" e "Barbell Curl" dão `{barbell, curl}`: coincidem;
+- "Cable Fly" e "Dumbbell Fly" não coincidem, por isso "Cable Fly" fica com
+  `"coverage": False`.
+
+Cache: `standards_cache` é um dicionário slug -> resultado de
+`scrape_exercise()`. A função `fill_cache()` preenche-o, com um só pedido por
+exercício.
+
+Atleta de referência: homem de 80 kg, com cargas de exemplo de nível Elite
+(`ATLETA_REFERENCIA`). Usa-se a linha da tabela com o peso corporal mais próximo
+e o nível é o mais alto cuja carga o atleta atinge.
+
+Ao correr o `scraper.py`, a função é aplicada a um treino de até 10 exercícios
+recentes da wger: 8 com cobertura e 2 sem. Exemplo, com parte do resultado:
+
+```console
+python scraper.py
+Atleta de referência: male, 80 kg (176 lb)
+
+[2751] Hip Thrust (Custom)
+    hip-thrust: Beginner 59 | Novice 99 | Intermediate 152 | Advanced 217 | Elite 290 (kg para 1 repetição)
+    com 291 kg, o atleta é Elite
+
+[2783] Péndulo Supino
+    não está no índice do strengthlevel.com (coverage: False)
+```
+
+Os valores do site estão em libras e são mostrados em kg. Nos exercícios de peso
+corporal, como as Pull Ups, mantêm-se em libras e são o peso a somar ao do corpo;
+um valor negativo é a ajuda de que a pessoa precisa.
+
+Testes da alínea c), sem acesso à internet:
+
+```console
+python -m pip install pytest
+python -m pytest test_enrich.py
+```
